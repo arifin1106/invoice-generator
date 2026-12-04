@@ -28,11 +28,19 @@ const STATUS_OPTIONS = [
   { value: 'unpaid',  label: 'Belum Lunas' },
 ];
 
+const SORT_OPTIONS = [
+  { value: 'name_asc',     label: 'Nama A-Z' },
+  { value: 'name_desc',    label: 'Nama Z-A' },
+  { value: 'invoice_asc',  label: 'No. Invoice Terkecil' },
+  { value: 'invoice_desc', label: 'No. Invoice Terbesar' },
+];
+
 export default function InvoiceList({ category }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [search, setSearch]     = useState('');
   const [status, setStatus]     = useState('');
+  const [sort, setSort]         = useState('name_asc');
   const [page, setPage]         = useState(1);
   const [deleteId, setDeleteId] = useState(null);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -45,9 +53,9 @@ export default function InvoiceList({ category }) {
   const studentLevel = CATEGORY_LEVELS[category] ?? '';
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['invoices', { search: debouncedSearch, status, page, student_level: studentLevel }],
+    queryKey: ['invoices', { search: debouncedSearch, status, sort, page, student_level: studentLevel }],
     queryFn: () =>
-      invoiceApi.list({ search: debouncedSearch, status, page, per_page: 10, student_level: studentLevel }).then((r) => r.data),
+      invoiceApi.list({ search: debouncedSearch, status, sort, page, per_page: 10, student_level: studentLevel }).then((r) => r.data),
     placeholderData: keepPreviousData,
   });
 
@@ -182,6 +190,13 @@ export default function InvoiceList({ category }) {
           value={status}
           onChange={(v) => { setStatus(v); setPage(1); }}
           options={STATUS_OPTIONS}
+        />
+        <SelectMenu
+          label="Urutkan invoice"
+          align="right"
+          value={sort}
+          onChange={(v) => { setSort(v); setPage(1); }}
+          options={SORT_OPTIONS}
         />
       </div>
 
