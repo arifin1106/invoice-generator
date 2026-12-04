@@ -35,13 +35,28 @@ const SORT_OPTIONS = [
   { value: 'invoice_desc', label: 'No. Invoice Terbesar' },
 ];
 
+const SORT_STORAGE_PREFIX = 'invoice_sort_';
+
+function getSavedSort(category) {
+  try {
+    const saved = localStorage.getItem(`${SORT_STORAGE_PREFIX}${category}`);
+    return SORT_OPTIONS.some((option) => option.value === saved) ? saved : 'name_asc';
+  } catch {
+    return 'name_asc';
+  }
+}
+
 export default function InvoiceList({ category }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [search, setSearch]     = useState('');
   const [status, setStatus]     = useState('');
-  const [sort, setSort]         = useState('name_asc');
+  const [sorts, setSorts]       = useState(() => ({
+    preschool: getSavedSort('preschool'),
+    primary:   getSavedSort('primary'),
+  }));
   const [page, setPage]         = useState(1);
+  const sort = sorts[category] ?? 'name_asc';
   const [deleteId, setDeleteId] = useState(null);
   const [showImportModal, setShowImportModal] = useState(false);
   const [importFile, setImportFile]         = useState(null);
@@ -126,6 +141,16 @@ export default function InvoiceList({ category }) {
 
   const invoices = data?.data ?? [];
 
+  const handleSortChange = (value) => {
+    setSorts((prev) => ({ ...prev, [category]: value }));
+    setPage(1);
+    try {
+      localStorage.setItem(`${SORT_STORAGE_PREFIX}${category}`, value);
+    } catch {
+      // localStorage may be unavailable; keep the in-memory selection.
+    }
+  };
+
   const stats = useMemo(() => ({
     total:   data?.total ?? 0,
     paid:    data?.stats?.paid ?? 0,
@@ -195,7 +220,7 @@ export default function InvoiceList({ category }) {
           label="Urutkan invoice"
           align="right"
           value={sort}
-          onChange={(v) => { setSort(v); setPage(1); }}
+          onChange={handleSortChange}
           options={SORT_OPTIONS}
         />
       </div>
