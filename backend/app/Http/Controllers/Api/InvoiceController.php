@@ -40,7 +40,26 @@ class InvoiceController extends Controller
             $query->whereIn('student_level', $levels);
         }
 
-        $invoices = $query->orderBy('id', 'asc')->paginate($request->get('per_page', 15));
+        $sort = $request->get('sort', 'name_asc');
+        if (! in_array($sort, ['name_asc', 'name_desc', 'invoice_asc', 'invoice_desc'], true)) {
+            $sort = 'name_asc';
+        }
+
+        switch ($sort) {
+            case 'name_desc':
+                $query->orderByRaw('LOWER(student_name) DESC')->orderBy('id', 'asc');
+                break;
+            case 'invoice_asc':
+                $query->orderByRaw("CAST(SPLIT_PART(invoice_number, '/', 1) AS INTEGER) ASC")->orderBy('id', 'asc');
+                break;
+            case 'invoice_desc':
+                $query->orderByRaw("CAST(SPLIT_PART(invoice_number, '/', 1) AS INTEGER) DESC")->orderBy('id', 'asc');
+                break;
+            default:
+                $query->orderByRaw('LOWER(student_name) ASC')->orderBy('id', 'asc');
+        }
+
+        $invoices = $query->paginate($request->get('per_page', 15));
 
         $statsQuery = Invoice::query();
         if ($request->filled('student_level')) {
