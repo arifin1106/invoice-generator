@@ -45,15 +45,17 @@ class InvoiceController extends Controller
             $sort = 'name_asc';
         }
 
+        $invoiceNumberOrder = "CAST(NULLIF(REGEXP_REPLACE(SPLIT_PART(invoice_number, '/', 1), '[^0-9]', '', 'g'), '') AS INTEGER)";
+
         switch ($sort) {
             case 'name_desc':
                 $query->orderByRaw('LOWER(student_name) DESC')->orderBy('id', 'asc');
                 break;
             case 'invoice_asc':
-                $query->orderByRaw("CAST(SPLIT_PART(invoice_number, '/', 1) AS INTEGER) ASC")->orderBy('id', 'asc');
+                $query->orderByRaw("{$invoiceNumberOrder} ASC NULLS LAST")->orderBy('id', 'asc');
                 break;
             case 'invoice_desc':
-                $query->orderByRaw("CAST(SPLIT_PART(invoice_number, '/', 1) AS INTEGER) DESC")->orderBy('id', 'asc');
+                $query->orderByRaw("{$invoiceNumberOrder} DESC NULLS LAST")->orderBy('id', 'asc');
                 break;
             default:
                 $query->orderByRaw('LOWER(student_name) ASC')->orderBy('id', 'asc');
@@ -348,23 +350,42 @@ class InvoiceController extends Controller
 
     public function import(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'file' => 'required|file|mimes:xlsx,xls|max:10240',
+            'mode' => 'nullable|in:create,replace_all,replace_items,payment_only',
         ]);
+
+        $mode = $validated['mode'] ?? 'create';
 
         try {
             $import = new InvoiceImport;
-            $import->import($request->file('file')->getRealPath());
+            $import->import($request->file('file')->getRealPath(), $mode);
+
+            $status = $import->errors !== [] ? 422 : 200;
+            $message = $status === 422
+                ? 'Import dibatalkan karena ada kesalahan pada file.'
+                : 'Import invoice selesai.';
 
             return response()->json([
-                'message' => 'Import invoice selesai.',
+                'message' => $message,
+                'mode' => $mode,
                 'imported' => $import->imported,
+                'updated' => $import->updated,
                 'skipped' => $import->skipped,
+                'payments_created' => $import->paymentsCreated,
                 'errors' => $import->errors,
-            ]);
+                'warnings' => $import->warnings,
+            ], $status);
         } catch (\InvalidArgumentException $e) {
             return response()->json([
-                'message' => $e->getMessage(),
+                'message' => 'Import dibatalkan karena ada kesalahan pada file.',
+                'mode' => $mode,
+                'imported' => 0,
+                'updated' => 0,
+                'skipped' => 0,
+                'payments_created' => 0,
+                'errors' => [$e->getMessage()],
+                'warnings' => [],
             ], 422);
         } catch (\Throwable $e) {
             Log::error('Gagal import invoice', ['error' => $e->getMessage()]);

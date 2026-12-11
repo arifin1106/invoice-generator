@@ -37,6 +37,29 @@ const SORT_OPTIONS = [
 
 const SORT_STORAGE_PREFIX = 'invoice_sort_';
 
+const IMPORT_MODES = [
+  {
+    value: 'create',
+    label: 'Buat invoice baru',
+    description: 'Hanya membuat invoice baru. Invoice yang sudah ada akan dilewati.',
+  },
+  {
+    value: 'replace_items',
+    label: 'Perbarui invoice & item belum lunas',
+    description: 'Memperbarui data invoice, mengganti item yang belum lunas, dan mempertahankan pembayaran lama.',
+  },
+  {
+    value: 'replace_all',
+    label: 'Ganti seluruh invoice',
+    description: 'Mengganti seluruh item dan pembayaran invoice yang sudah ada sesuai file. Gunakan dengan hati-hati.',
+  },
+  {
+    value: 'payment_only',
+    label: 'Hanya tambah pembayaran',
+    description: 'Tidak mengubah item. Hanya menambahkan pembayaran baru yang belum tercatat.',
+  },
+];
+
 function getSavedSort(category) {
   try {
     const saved = localStorage.getItem(`${SORT_STORAGE_PREFIX}${category}`);
@@ -60,12 +83,14 @@ export default function InvoiceList({ category }) {
   const [deleteId, setDeleteId] = useState(null);
   const [showImportModal, setShowImportModal] = useState(false);
   const [importFile, setImportFile]         = useState(null);
+  const [importMode, setImportMode]         = useState('create');
   const [importLoading, setImportLoading]   = useState(false);
   const [importResult, setImportResult]     = useState(null);
   const fileInputRef = useRef(null);
 
   const debouncedSearch = useDebounce(search);
   const studentLevel = CATEGORY_LEVELS[category] ?? '';
+  const selectedImportMode = IMPORT_MODES.find((mode) => mode.value === importMode) ?? IMPORT_MODES[0];
 
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ['invoices', { search: debouncedSearch, status, sort, page, student_level: studentLevel }],
@@ -124,15 +149,19 @@ export default function InvoiceList({ category }) {
     setImportLoading(true);
     setImportResult(null);
     try {
-      const res = await invoiceApi.importXlsx(importFile);
+      const res = await invoiceApi.importXlsx(importFile, importMode);
       setImportResult(res.data);
       qc.invalidateQueries(['invoices']);
     } catch (err) {
+      const data = err.response?.data;
       setImportResult({
-        message: err.response?.data?.message || 'Gagal melakukan import.',
-        imported: 0,
-        skipped: 0,
-        errors: [],
+        message: data?.message || 'Gagal melakukan import.',
+        imported: data?.imported ?? 0,
+        updated: data?.updated ?? 0,
+        skipped: data?.skipped ?? 0,
+        payments_created: data?.payments_created ?? 0,
+        errors: data?.errors ?? [],
+        warnings: data?.warnings ?? [],
       });
     } finally {
       setImportLoading(false);
@@ -325,7 +354,7 @@ export default function InvoiceList({ category }) {
                   ) : (
                     <p>Klik untuk memilih file <strong>.xlsx</strong></p>
                   )}
-                  <p className="import-hint">Maks. 10 MB. 1 baris per invoice, kolom per kategori pembayaran.</p>
+                  <p className="import-hint">Maks. 10 MB. Gunakan template Student Payment P1/P2/K1/K2.</p>
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -333,6 +362,21 @@ export default function InvoiceList({ category }) {
                     style={{ display: 'none' }}
                     onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
                   />
+                </div>
+                <div className="import-mode">
+                  <label className="form-label" htmlFor="import-mode">Mode Import</label>
+                  <select
+                    id="import-mode"
+                    className="form-input"
+                    value={importMode}
+                    onChange={(e) => setImportMode(e.target.value)}
+                    disabled={importLoading}
+                  >
+                    {IMPORT_MODES.map((mode) => (
+                      <option key={mode.value} value={mode.value}>{mode.label}</option>
+                    ))}
+                  </select>
+                  <p className="import-hint">{selectedImportMode.description}</p>
                 </div>
                 <div className="import-actions">
                   <button className="btn btn-ghost btn-sm" onClick={handleDownloadTemplate} disabled={importLoading}>
@@ -343,18 +387,25 @@ export default function InvoiceList({ category }) {
               </div>
             ) : (
               <div className="modal-body">
-                <div className={`import-result import-result--${importResult.imported > 0 ? 'success' : 'warning'}`}>
+                <div className={`import-result import-result--${importResult.errors?.length ? 'warning' : 'success'}`}>
                   <div className="import-result-icon">
-                    {importResult.imported > 0 ? <CheckCircle size={36} /> : <AlertCircle size={36} />}
+                    {importResult.errors?.length ? <AlertCircle size={36} /> : <CheckCircle size={36} />}
                   </div>
                   <p className="import-result-msg">{importResult.message}</p>
                   <div className="import-result-stats">
-                    <span className="import-stat import-stat--ok">{importResult.imported} berhasil</span>
-                    <span className="import-stat import-stat--skip">{importResult.skipped} dilewati</span>
+                    <span className="import-stat import-stat--ok">{importResult.imported ?? 0} baru</span>
+                    <span className="import-stat import-stat--ok">{importResult.updated ?? 0} diperbarui</span>
+                    <span className="import-stat import-stat--ok">{importResult.payments_created ?? 0} pembayaran</span>
+                    <span className="import-stat import-stat--skip">{importResult.skipped ?? 0} dilewati</span>
                   </div>
                   {importResult.errors?.length > 0 && (
                     <ul className="import-result-errors">
                       {importResult.errors.map((e, i) => <li key={i}>{e}</li>)}
+                    </ul>
+                  )}
+                  {importResult.warnings?.length > 0 && (
+                    <ul className="import-result-warnings">
+                      {importResult.warnings.map((w, i) => <li key={i}>{w}</li>)}
                     </ul>
                   )}
                 </div>

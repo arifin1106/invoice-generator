@@ -68,9 +68,10 @@ export const invoiceApi = {
     params: studentLevel ? { student_level: studentLevel } : {},
     responseType: 'blob',
   }),
-  importXlsx:     (file) => {
+  importXlsx:     (file, mode = 'create') => {
     const fd = new FormData();
     fd.append('file', file);
+    fd.append('mode', mode);
     return api.post('/invoices/import', fd, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });

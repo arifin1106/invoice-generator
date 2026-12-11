@@ -7,7 +7,7 @@ import { formatRupiah, toInputDate } from '../utils/format';
 import { LEVELS, levelToCategory } from '../utils/constants';
 import { computeItemStatus, statusBadgeCls } from '../utils/status';
 import CurrencyInput from '../components/CurrencyInput';
-import { Plus, Trash2, Save, ArrowLeft, RefreshCw, ChevronDown, ChevronUp, Wallet } from 'lucide-react';
+import { Plus, Trash2, Save, ArrowLeft, RefreshCw, ChevronDown, ChevronUp, Wallet, GripVertical } from 'lucide-react';
 
 const defaultItem = {
   description: '',
@@ -30,6 +30,8 @@ export default function InvoiceForm() {
   const [toast, setToast] = useState(null);
   const [expandedItems, setExpandedItems] = useState({});
   const [activeRowIndex, setActiveRowIndex] = useState(null);
+  const [draggedIndex, setDraggedIndex] = useState(null);
+  const [dragOverIndex, setDragOverIndex] = useState(null);
 
   const { register, handleSubmit, control, setValue, reset, formState: { errors } } = useForm({
     defaultValues: {
@@ -44,7 +46,7 @@ export default function InvoiceForm() {
     },
   });
 
-  const { fields, append, remove } = useFieldArray({ control, name: 'items' });
+  const { fields, append, remove, move } = useFieldArray({ control, name: 'items' });
 
   // Fetch payment categories for quick-add
   const { data: categories } = useQuery({
@@ -67,6 +69,10 @@ export default function InvoiceForm() {
 
   useEffect(() => {
     if (existing) {
+      setExpandedItems({});
+      setActiveRowIndex(null);
+      setDraggedIndex(null);
+      setDragOverIndex(null);
       reset({
         invoice_number: existing.invoice_number,
         date:           toInputDate(existing.date),
@@ -115,8 +121,46 @@ export default function InvoiceForm() {
   }, [isEdit, category]);
 
   // Toggle expand/collapse for item payments
-  const toggleExpand = (index) => {
-    setExpandedItems((prev) => ({ ...prev, [index]: !prev[index] }));
+  const toggleExpand = (itemId) => {
+    setExpandedItems((prev) => ({ ...prev, [itemId]: !prev[itemId] }));
+  };
+
+  const resetDragState = () => {
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+  };
+
+  const handleDragStart = (index, event) => {
+    setDraggedIndex(index);
+    setDragOverIndex(index);
+    setActiveRowIndex(null);
+
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', String(index));
+      const row = event.currentTarget.closest('.item-row-group');
+      if (row) event.dataTransfer.setDragImage(row, 12, 12);
+    }
+  };
+
+  const handleDragOver = (index, event) => {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    if (dragOverIndex !== index) setDragOverIndex(index);
+  };
+
+  const handleDragLeave = (event) => {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    setDragOverIndex(null);
+  };
+
+  const handleDrop = (index, event) => {
+    event.preventDefault();
+    if (draggedIndex !== null && draggedIndex !== index) {
+      move(draggedIndex, index);
+      setActiveRowIndex(null);
+    }
+    resetDragState();
   };
 
   // Quick add: isi baris yang sedang difokuskan; fallback baris kosong tunggal; terakhir tambah baris baru
@@ -395,12 +439,33 @@ export default function InvoiceForm() {
                   const itemPayments   = watchedItems[index]?.payments || [];
                   const paidAmount     = itemPayments.reduce((s, p) => s + (parseFloat(p.amount) || 0), 0);
                   const itemStatus     = computeItemStatus(watchedItems[index]);
-                  const itemExpanded   = expandedItems[index];
+                  const itemExpanded   = expandedItems[field.id];
+                  const rowClassName   = [
+                    'item-row-group',
+                    draggedIndex === index ? 'item-row-group--dragging' : '',
+                    dragOverIndex === index && draggedIndex !== index ? 'item-row-group--drag-over' : '',
+                  ].filter(Boolean).join(' ');
 
                   return (
-                    <div key={field.id} className="item-row-group">
+                    <div
+                      key={field.id}
+                      className={rowClassName}
+                      onDragOver={(event) => handleDragOver(index, event)}
+                      onDragLeave={handleDragLeave}
+                      onDrop={(event) => handleDrop(index, event)}
+                    >
                       <div className="item-row">
-                        <div className="item-no">{index + 1}</div>
+                        <div
+                          className="item-no"
+                          draggable
+                          onDragStart={(event) => handleDragStart(index, event)}
+                          onDragEnd={resetDragState}
+                          title="Tarik untuk mengubah urutan"
+                          aria-label={`Tarik untuk mengubah urutan item ${index + 1}`}
+                        >
+                          <GripVertical size={12} className="item-drag-icon" />
+                          <span>{index + 1}</span>
+                        </div>
                         <div className="item-desc">
                           <input
                             className="form-input"
@@ -426,7 +491,7 @@ export default function InvoiceForm() {
                         <button
                           type="button"
                           className="item-expand"
-                          onClick={() => toggleExpand(index)}
+                          onClick={() => toggleExpand(field.id)}
                           title="Diskon & Cicilan"
                         >
                           {itemExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
